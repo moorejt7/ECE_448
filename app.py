@@ -291,7 +291,14 @@ def limit_request(category, identity, limit, seconds):
             (key, (bucket + 1) * seconds),
         ).fetchone()
     if row['count'] > limit:
-        abort(429, retry_after=(bucket + 1) * seconds - now)
+        labels = {
+            'image-user': 'Account daily image',
+            'image-global': 'Server-wide daily image',
+            'login-ip': 'Login / credential creation per IP',
+        }
+        label = labels.get(category, 'Request')
+        message = f'{label} limit reached ({limit} attempts per {seconds} seconds).'
+        abort(429, description=message, retry_after=(bucket + 1) * seconds - now)
 
 
 def sign_in(user_id):
@@ -653,8 +660,9 @@ def no_cache(response):
 
 @app.errorhandler(429)
 def throttled(error):
-    response = api_text('Too many attempts. Please try again later.', 429)
-    response.headers['Retry-After'] = str(getattr(error, 'retry_after', None) or 900)
+    retry_after = getattr(error, 'retry_after', None) or 900
+    response = api_text(f'{error.description} Retry after {retry_after} seconds.', 429)
+    response.headers['Retry-After'] = str(retry_after)
     return response
 
 

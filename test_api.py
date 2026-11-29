@@ -201,8 +201,21 @@ class ApiTests(unittest.TestCase):
         create.return_value = SimpleNamespace(output_text='{}', status='completed')
         with patch.dict(server.app.config, {'RATE_LIMIT_ENABLED': True, 'IMAGE_DAILY_LIMIT': 1}):
             self.assertEqual(self.upload().status_code, 200)
-            self.assertEqual(self.api_upload(credential).status_code, 429)
+            response = self.api_upload(credential)
+            self.assertEqual(response.status_code, 429)
+            self.assertIn('Account daily image limit reached (1 attempts per 86400 seconds)', response.text)
+            self.assertIn(f'Retry after {response.headers["Retry-After"]} seconds.', response.text)
         self.assertEqual(create.call_count, 1)
+
+    @patch.dict(os.environ, {'OPENAI_API_KEY': 'test-key'})
+    @patch('app.OpenAI')
+    def test_global_quota_identifies_the_active_limit(self, mock_openai):
+        credential = self.device()
+        with patch.dict(server.app.config, {'RATE_LIMIT_ENABLED': True, 'IMAGE_GLOBAL_DAILY_LIMIT': 0}):
+            response = self.api_upload(credential)
+        self.assertEqual(response.status_code, 429)
+        self.assertIn('Server-wide daily image limit reached (0 attempts per 86400 seconds)', response.text)
+        mock_openai.assert_not_called()
 
     def test_invalid_image_and_oversized_api_errors_are_plain_text(self):
         credential = self.device()

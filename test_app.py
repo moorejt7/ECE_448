@@ -278,6 +278,8 @@ class AppTests(unittest.TestCase):
             response = self.client.post('/login', data={
                 'username': 'alice', 'password': 'password12345', 'csrf_token': self.token()})
             self.assertEqual(response.status_code, 429)
+            self.assertIn(b'Login / credential creation per IP limit reached (20 attempts per 900 seconds)', response.data)
+            self.assertIn(f'Retry after {response.headers["Retry-After"]} seconds.'.encode(), response.data)
 
     def test_invitation_required_and_long_password(self):
         with patch.dict(server.app.config, {'REGISTRATION_CODE': 'test-invitation'}):
