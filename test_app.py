@@ -53,6 +53,37 @@ class AppTests(unittest.TestCase):
     def test_home(self):
         self.assertEqual(self.client.get('/').status_code, 200)
 
+    def test_browser_hides_legacy_json_and_preserves_encrypted_model_context(self):
+        from cryptography.fernet import Fernet
+        cipher = Fernet(Fernet.generate_key())
+        cases = [
+            ('Visible explanation\n```json\n{"private_result":42}\n```', 'Visible explanation'),
+            ('Visible explanation [{"private_result":42}]\n{"previous_results":[]}', 'Visible explanation'),
+            ('{"analysis":"Visible explanation","private_result":42}', 'Visible explanation'),
+            ('{"private_result":42}', 'No written explanation was provided.'),
+            ('Visible explanation [The response was cut short.]', 'Visible explanation [The response was cut short.]'),
+        ]
+        with patch.dict(server.app.config, {'DATA_CIPHER': cipher}):
+            for answer, visible in cases:
+                with self.subTest(answer=answer):
+                    with server.app.app_context():
+                        db = server.get_db()
+                        with db:
+                            db.execute('DELETE FROM responses')
+                            db.execute('INSERT INTO responses (user_id, pet_id, answer, json_data, encrypted) VALUES (1, ?, ?, ?, 1)',
+                                       (self.pet_id, server.protect_text(answer), server.protect_text('{"private_result":42}')))
+                    page = self.client.get('/').data
+                    self.assertIn(visible.encode(), page)
+                    self.assertNotIn(b'private_result', page)
+                    self.assertNotIn(b'previous_results', page)
+                    self.assertNotIn(b'```', page)
+                    with server.app.app_context():
+                        db = server.get_db()
+                        stored = db.execute('SELECT answer, encrypted FROM responses').fetchone()
+                        self.assertEqual(server.reveal_text(stored['answer'], stored['encrypted']), answer)
+                        context = json.loads(server.recent_json_context(db, 1, self.pet_id))
+                        self.assertEqual(context['previous_results'][0]['result'], {'private_result': 42})
+
     def test_missing_file(self):
         self.assertEqual(self.client.post('/', data={'csrf_token': self.token()}).status_code, 400)
 

@@ -81,6 +81,33 @@ def extract_json(answer):
     return ''
 
 
+def browser_answer(answer):
+    """Show prose from current and legacy answers while keeping stored JSON private."""
+    text = re.sub(r'(?m)^[ \t]*```(?:json)?[ \t]*\r?$', '', answer).strip()
+    try:
+        structured = json.loads(text)
+    except (ValueError, RecursionError):
+        structured = None
+    if isinstance(structured, dict) and isinstance(structured.get('analysis'), str):
+        text = structured['analysis']
+
+    decoder = json.JSONDecoder()
+    parts = []
+    cursor = 0
+    for position, character in enumerate(text):
+        if position < cursor or character not in '{[':
+            continue
+        try:
+            value, length = decoder.raw_decode(text[position:])
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(value, (dict, list)):
+            parts.append(text[cursor:position])
+            cursor = position + length
+    parts.append(text[cursor:])
+    return ''.join(parts).strip() or 'Analysis saved. No written explanation was provided.'
+
+
 def recent_json_context(db, user_id, pet_id):
     """Build JSON-only context from the last 30 responses for this pet."""
     rows = db.execute(
@@ -313,7 +340,7 @@ def show_home(error=None, status=200, new_device_token=None):
             'SELECT answer, created_at, encrypted FROM responses WHERE pet_id = ? AND user_id = ? ORDER BY id DESC LIMIT 3',
             (selected['id'], g.user['id']),
         ).fetchall()
-        history = [{'answer': reveal_text(row['answer'], row['encrypted']), 'created_at': row['created_at']}
+        history = [{'answer': browser_answer(reveal_text(row['answer'], row['encrypted'])), 'created_at': row['created_at']}
                    for row in history]
     else:
         session.pop('pet_id', None)

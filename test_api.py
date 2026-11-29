@@ -74,6 +74,8 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(create.call_args.kwargs['text']['format']['schema']['properties']['healthy_confidence_percent']['maximum'], 100)
         page = self.client.get(f'/?pet_id={self.pet_id}')
         self.assertIn(b'Analysis string', page.data)
+        self.assertNotIn(b'healthy_confidence_percent', page.data)
+        self.assertNotIn(b'inside prose', page.data)
         with server.app.app_context():
             row = server.get_db().execute('SELECT json_data, encrypted FROM responses ORDER BY id DESC LIMIT 1').fetchone()
             self.assertEqual(json.loads(server.reveal_text(row['json_data'], row['encrypted'])), full_result)
